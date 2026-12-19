@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+.kaggle/
+kaggle_job/
+artifacts/
+outputs/
+hf_download/
