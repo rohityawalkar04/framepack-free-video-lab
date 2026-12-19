@@ -40,5 +40,5 @@ metadata = {
     "competition_sources": [],
     "kernel_sources": [],
 }
-(job / "kernel-metadata.json").write_text(json.dumps(metadata, indent=2) + "\\n", encoding="utf-8")
+(job / "kernel-metadata.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
 print("Prepared Kaggle kernel:", metadata["id"])
