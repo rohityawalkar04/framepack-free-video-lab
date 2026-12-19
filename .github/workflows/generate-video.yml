@@ -62,7 +62,7 @@ jobs:
 
       - name: Submit and run on Kaggle GPU
         run: |
-          kaggle kernels push -p kaggle_job --timeout 21000 --accelerator NvidiaTeslaT4
+          kaggle kernels push -p kaggle_job --timeout 21000 --accelerator NvidiaL4
 
       - name: Wait for Kaggle run
         env:
