@@ -42,7 +42,6 @@ jobs:
           FIRST_FRAME_URL: ${{ inputs.first_frame_url }}
         run: |
           test -n "$KAGGLE_USERNAME" || (echo "Missing KAGGLE_USERNAME secret" && exit 1)
-          test -n "$KAGGLE_API_TOKEN" || true
           python scripts/build_kaggle_job.py
 
       - name: Authenticate Kaggle
