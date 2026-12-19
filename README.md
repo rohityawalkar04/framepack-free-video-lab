@@ -36,7 +36,7 @@ This is a best-effort free-tier experiment. T4 compatibility is plausible, but a
 ## Runtime notes
 
 - The first run downloads the model and dependencies. The model cache is directed to `/kaggle/temp` rather than the 20 GB autosaved `/kaggle/working` output area.
-- The runner stops before model download if less than 18 GiB is free in `/kaggle/temp`.
+- The runner stops before model download if less than 26 GiB is free in `/kaggle/temp`.
 - The runner does not replace Kaggle's CUDA-enabled PyTorch. It installs Diffusers, Transformers, Accelerate and video/image utilities, then runs `pip check`.
 - The runner validates the input image, GPU, disk space, and final MP4 decode.
 - CogVideoX is not a real-time generator. Do not assume a 6-second output will complete quickly.
