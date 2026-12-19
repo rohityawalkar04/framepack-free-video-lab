@@ -43,8 +43,8 @@ for location in ("/kaggle/temp", "/kaggle/working"):
     if Path(location).exists():
         usage = _shutil.disk_usage(location)
         print(f"Disk {location}: free={usage.free / 1024**3:.1f} GiB total={usage.total / 1024**3:.1f} GiB", flush=True)
-if _shutil.disk_usage("/kaggle/temp").free < 18 * 1024**3:
-    raise SystemExit("Less than 18 GiB free in /kaggle/temp; stopping before model download.")
+if _shutil.disk_usage("/kaggle/temp").free < 26 * 1024**3:
+    raise SystemExit("Less than 26 GiB free in /kaggle/temp; stopping before model download.")
 
 # Kaggle's Python 3.13 image already includes CUDA-enabled PyTorch. Do not replace it.
 subprocess.run([
