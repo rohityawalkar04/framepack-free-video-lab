@@ -6,10 +6,12 @@ on:
       prompt:
         description: "Describe the motion and scene (English recommended)"
         required: true
+        default: "A cinematic motivational moment: the student in the reference image takes a steady breath, looks determined, and begins walking forward with confidence. Natural human movement, subtle camera push-in, realistic lighting, preserve the subject identity and original scene."
         type: string
       first_frame_url:
         description: "Public HTTPS URL of the starting image (PNG/JPG)"
         required: true
+        default: "https://raw.githubusercontent.com/rohityawalkar04/framepack-free-video-lab/main/IMG_1713.png"
         type: string
 
 permissions:
