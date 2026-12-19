@@ -8,118 +8,118 @@ from pathlib import Path
 
 PROMPT = __PROMPT_JSON__
 IMAGE_URL = __IMAGE_URL_JSON__
-DURATION_SECONDS = __DURATION_JSON__
-OUTPUT_DIR = Path("/kaggle/working/framepack-output")
+OUTPUT_DIR = Path("/kaggle/working/cogvideox-output")
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 if not PROMPT.strip():
     raise SystemExit("Prompt is required.")
 if not IMAGE_URL.startswith("https://"):
     raise SystemExit("A public HTTPS first-frame image URL is required.")
+if len(PROMPT) > 1800:
+    raise SystemExit("Prompt is too long (maximum 1800 characters).")
 
-print("GPU / CUDA preflight", flush=True)
+# Keep model/cache files out of Kaggle's 20 GB autosaved output directory.
+CACHE_ROOT = Path("/kaggle/temp/cogvideox-cache")
+CACHE_ROOT.mkdir(parents=True, exist_ok=True)
+os.environ["HF_HOME"] = str(CACHE_ROOT / "huggingface")
+os.environ["HF_HUB_CACHE"] = str(CACHE_ROOT / "huggingface" / "hub")
+os.environ["TRANSFORMERS_CACHE"] = str(CACHE_ROOT / "huggingface" / "transformers")
+os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
+
+print("CogVideoX Kaggle preflight", flush=True)
 import torch
-print("Torch:", torch.__version__, flush=True)
-print("CUDA available:", torch.cuda.is_available(), flush=True)
+print("Python:", sys.version, flush=True)
+print("Torch:", torch.__version__, "CUDA:", torch.version.cuda, flush=True)
 if not torch.cuda.is_available():
-    raise SystemExit("No CUDA GPU was assigned to this Kaggle session.")
-if not torch.cuda.is_bf16_supported():
-    raise SystemExit(
-        "This GPU does not support bfloat16. FramePack's official model requires "
-        "a BF16-capable GPU (for example NVIDIA L4 or newer). No model weights "
-        "were downloaded. Try again when Kaggle assigns a compatible accelerator."
+    raise SystemExit("Kaggle did not assign a CUDA GPU.")
+print("GPU 0:", torch.cuda.get_device_name(0), flush=True)
+print("GPU 0 VRAM GiB:", round(torch.cuda.get_device_properties(0).total_memory / 1024**3, 1), flush=True)
+print("GPU count:", torch.cuda.device_count(), flush=True)
+if not torch.cuda.get_device_capability(0)[0] >= 7:
+    raise SystemExit("CogVideoX FP16 path requires a Turing-class GPU or newer.")
+
+import shutil as _shutil
+for location in ("/kaggle/temp", "/kaggle/working"):
+    if Path(location).exists():
+        usage = _shutil.disk_usage(location)
+        print(f"Disk {location}: free={usage.free / 1024**3:.1f} GiB total={usage.total / 1024**3:.1f} GiB", flush=True)
+if _shutil.disk_usage("/kaggle/temp").free < 18 * 1024**3:
+    raise SystemExit("Less than 18 GiB free in /kaggle/temp; stopping before model download.")
+
+# Kaggle's Python 3.13 image already includes CUDA-enabled PyTorch. Do not replace it.
+subprocess.run([
+    sys.executable, "-m", "pip", "install", "--upgrade",
+    "diffusers", "transformers", "accelerate", "safetensors",
+    "sentencepiece>=0.2.1", "imageio", "imageio-ffmpeg", "Pillow"
+], check=True)
+subprocess.run([sys.executable, "-m", "pip", "check"], check=True)
+
+# Download and validate the starting image with a timeout and size limit.
+image_path = Path("/kaggle/working/cogvideox-first-frame.png")
+request = urllib.request.Request(IMAGE_URL, headers={"User-Agent": "CogVideoX-Free-Video-Lab/1.0"})
+with urllib.request.urlopen(request, timeout=45) as response:
+    content_type = response.headers.get("Content-Type", "").lower()
+    data = response.read(15 * 1024 * 1024 + 1)
+if len(data) > 15 * 1024 * 1024:
+    raise SystemExit("Starting image exceeds the 15 MiB limit.")
+if not data:
+    raise SystemExit("Starting image download was empty.")
+image_path.write_bytes(data)
+
+from PIL import Image, ImageOps
+image = Image.open(image_path).convert("RGB")
+# CogVideoX-5B-I2V expects a landscape 720x480 frame. Fit/crop to exact model size.
+image = ImageOps.fit(image, (720, 480), method=Image.Resampling.LANCZOS)
+image.save(image_path, format="PNG")
+print("Input image:", image.size, "bytes:", image_path.stat().st_size, flush=True)
+
+print("Loading zai-org/CogVideoX-5b-I2V in FP16 with sequential CPU offload.", flush=True)
+from diffusers import CogVideoXImageToVideoPipeline
+from diffusers.utils import export_to_video
+pipe = CogVideoXImageToVideoPipeline.from_pretrained(
+    "zai-org/CogVideoX-5b-I2V",
+    torch_dtype=torch.float16,
+    cache_dir=os.environ["HF_HUB_CACHE"],
+    low_cpu_mem_usage=True,
+)
+pipe.enable_sequential_cpu_offload()
+pipe.vae.enable_slicing()
+pipe.vae.enable_tiling()
+
+print("Starting generation: 49 frames at 8 FPS (~6.1 seconds), 30 inference steps.", flush=True)
+generator = torch.Generator(device="cuda").manual_seed(20261220)
+with torch.inference_mode():
+    result = pipe(
+        prompt=PROMPT,
+        image=image,
+        num_videos_per_prompt=1,
+        num_inference_steps=30,
+        num_frames=49,
+        guidance_scale=6.0,
+        generator=generator,
     )
-print("GPU:", torch.cuda.get_device_name(0), flush=True)
-print("VRAM GiB:", round(torch.cuda.get_device_properties(0).total_memory / 1024**3, 1), flush=True)
 
-framepack_dir = Path("/kaggle/working/FramePack")
-subprocess.run(
-    ["git", "clone", "--depth", "1", "https://github.com/lllyasviel/FramePack.git", str(framepack_dir)],
-    check=True,
+frames = result.frames[0]
+if not frames or len(frames) < 2:
+    raise RuntimeError(f"CogVideoX returned too few frames: {len(frames) if frames else 0}")
+video_path = OUTPUT_DIR / "cogvideox-output.mp4"
+export_to_video(frames, str(video_path), fps=8)
+
+# Validate container and decodability; do not publish a merely existing partial file.
+import imageio_ffmpeg
+ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+probe = subprocess.run(
+    [ffmpeg, "-v", "error", "-i", str(video_path), "-f", "null", "-"],
+    capture_output=True, text=True, timeout=180
 )
-os.chdir(framepack_dir)
+if probe.returncode != 0:
+    raise RuntimeError("Generated MP4 failed FFmpeg decode validation: " + probe.stderr[-2000:])
+if video_path.stat().st_size < 100_000:
+    raise RuntimeError("Generated MP4 is unexpectedly small; refusing to mark it successful.")
+print("SUCCESS:", video_path, flush=True)
+print("Frames:", len(frames), "FPS: 8", "Bytes:", video_path.stat().st_size, flush=True)
 
-# Kaggle currently ships Python 3.13. FramePack's upstream pins
-# sentencepiece==0.2.0 and the older av/numpy/scipy pins do not provide
-# compatible Python 3.13 wheels. Relax only those three pins to Python-3.13-capable
-# releases; leave Kaggle's preinstalled CUDA-enabled PyTorch untouched.
-requirements_path = Path("requirements.txt")
-requirements_text = requirements_path.read_text(encoding="utf-8")
-compatibility_replacements = {
-    "sentencepiece==0.2.0": "sentencepiece>=0.2.1",
-    "av==12.1.0": "av>=14.0.0",
-    "numpy==1.26.2": "numpy>=2.1.0",
-    "scipy==1.12.0": "scipy>=1.15.0",
-}
-for pinned, compatible in compatibility_replacements.items():
-    if pinned not in requirements_text:
-        raise RuntimeError(f"Expected upstream dependency pin not found: {pinned}")
-    requirements_text = requirements_text.replace(pinned, compatible)
-requirements_path.write_text(requirements_text, encoding="utf-8")
-
-subprocess.run(
-    [sys.executable, "-m", "pip", "install", "--upgrade", "pip"],
-    check=True,
-)
-subprocess.run(
-    [sys.executable, "-m", "pip", "install", "-r", "requirements.txt"],
-    check=True,
-)
-
-from PIL import Image
-import numpy as np
-
-image_path = Path("/kaggle/working/first_frame.png")
-urllib.request.urlretrieve(IMAGE_URL, image_path)
-with Image.open(image_path) as im:
-    input_image = np.array(im.convert("RGB"))
-
-# Load the official worker without launching the desktop Gradio web server.
-source = Path("demo_gradio.py").read_text(encoding="utf-8")
-launch_marker = "\nblock.launch("
-if launch_marker not in source:
-    raise RuntimeError("The upstream FramePack entry point changed; inspect demo_gradio.py before updating this runner.")
-source = source.split(launch_marker, 1)[0]
-old_argv = sys.argv[:]
-sys.argv = ["demo_gradio.py"]
-namespace = {"__name__": "framepack_kaggle_runner", "__file__": str(Path("demo_gradio.py").resolve())}
-try:
-    exec(compile(source, "demo_gradio.py", "exec"), namespace)
-finally:
-    sys.argv = old_argv
-
-print(f"Starting FramePack generation: {DURATION_SECONDS}s", flush=True)
-last_video = None
-generator = namespace["process"](
-    input_image,
-    PROMPT,
-    "",
-    31337,
-    float(DURATION_SECONDS),
-    9,
-    25,
-    1.0,
-    10.0,
-    0.0,
-    6.0,
-    True,
-    16,
-)
-for update in generator:
-    if isinstance(update, tuple) and update and isinstance(update[0], str):
-        candidate = update[0]
-        if candidate.lower().endswith(".mp4") and Path(candidate).is_file():
-            last_video = candidate
-
-if not last_video or not Path(last_video).is_file():
-    candidates = sorted(Path("outputs").glob("*.mp4"), key=lambda p: p.stat().st_mtime)
-    if candidates:
-        last_video = str(candidates[-1])
-
-if not last_video or not Path(last_video).is_file():
-    raise RuntimeError("FramePack did not produce an MP4. Review the Kaggle kernel logs for the underlying error.")
-
-final_path = OUTPUT_DIR / "framepack-output.mp4"
-shutil.copy2(last_video, final_path)
-print("SUCCESS:", final_path, flush=True)
-print("Output bytes:", final_path.stat().st_size, flush=True)
+# Free model memory before Kaggle snapshots outputs.
+del result, pipe
+if torch.cuda.is_available():
+    torch.cuda.empty_cache()
