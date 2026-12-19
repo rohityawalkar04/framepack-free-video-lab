@@ -39,7 +39,23 @@ subprocess.run(
 )
 os.chdir(framepack_dir)
 
-# Install the official dependencies without replacing Kaggle's CUDA-enabled PyTorch.
+# Kaggle currently ships Python 3.13. FramePack's upstream pins
+# av==12.1.0, numpy==1.26.2 and scipy==1.12.0 do not provide compatible
+# Python 3.13 wheels. Relax only those three pins to Python-3.13-capable
+# releases; leave Kaggle's preinstalled CUDA-enabled PyTorch untouched.
+requirements_path = Path("requirements.txt")
+requirements_text = requirements_path.read_text(encoding="utf-8")
+compatibility_replacements = {
+    "av==12.1.0": "av>=14.0.0",
+    "numpy==1.26.2": "numpy>=2.1.0",
+    "scipy==1.12.0": "scipy>=1.15.0",
+}
+for pinned, compatible in compatibility_replacements.items():
+    if pinned not in requirements_text:
+        raise RuntimeError(f"Expected upstream dependency pin not found: {pinned}")
+    requirements_text = requirements_text.replace(pinned, compatible)
+requirements_path.write_text(requirements_text, encoding="utf-8")
+
 subprocess.run(
     [sys.executable, "-m", "pip", "install", "--upgrade", "pip"],
     check=True,
