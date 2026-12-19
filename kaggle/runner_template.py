@@ -59,7 +59,7 @@ with Image.open(image_path) as im:
 
 # Load the official worker without launching the desktop Gradio web server.
 source = Path("demo_gradio.py").read_text(encoding="utf-8")
-launch_marker = "\\nblock.launch("
+launch_marker = "\nblock.launch("
 if launch_marker not in source:
     raise RuntimeError("The upstream FramePack entry point changed; inspect demo_gradio.py before updating this runner.")
 source = source.split(launch_marker, 1)[0]
