@@ -1,0 +1,103 @@
+name: Generate video on Kaggle Free GPU
+
+on:
+  workflow_dispatch:
+    inputs:
+      prompt:
+        description: "Describe the motion and scene (English recommended)"
+        required: true
+        type: string
+      first_frame_url:
+        description: "Public HTTPS URL of the starting image (PNG/JPG)"
+        required: true
+        type: string
+      duration_seconds:
+        description: "Pilot duration in seconds (1–20; start with 5)"
+        required: true
+        default: "5"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: framepack-kaggle-generation
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Kaggle CLI
+        run: python -m pip install --upgrade kaggle
+
+      - name: Prepare Kaggle job
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          VIDEO_PROMPT: ${{ inputs.prompt }}
+          FIRST_FRAME_URL: ${{ inputs.first_frame_url }}
+          DURATION_SECONDS: ${{ inputs.duration_seconds }}
+        run: |
+          test -n "$KAGGLE_USERNAME" || (echo "Missing KAGGLE_USERNAME secret" && exit 1)
+          test -n "${{ secrets.KAGGLE_API_TOKEN }}" || (echo "Missing KAGGLE_API_TOKEN secret" && exit 1)
+          python scripts/build_kaggle_job.py
+
+      - name: Authenticate Kaggle
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        run: |
+          mkdir -p "$HOME/.kaggle"
+          printf '%s' "$KAGGLE_API_TOKEN" > "$HOME/.kaggle/access_token"
+          chmod 600 "$HOME/.kaggle/access_token"
+
+      - name: Submit and run on Kaggle GPU
+        run: |
+          kaggle kernels push -p kaggle_job --timeout 21000 --accelerator NvidiaTeslaT4
+
+      - name: Wait for Kaggle run
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+        run: |
+          KERNEL="$KAGGLE_USERNAME/framepack-free-video-lab"
+          for attempt in $(seq 1 330); do
+            STATUS="$(kaggle kernels status "$KERNEL" 2>&1 | tee /tmp/kaggle-status.log | tail -n 1)"
+            echo "[$attempt/330] $STATUS"
+            if echo "$STATUS" | grep -Eiq 'complete|success'; then
+              exit 0
+            fi
+            if echo "$STATUS" | grep -Eiq 'error|failed|cancel'; then
+              echo "Kaggle kernel failed. Recent logs:"
+              kaggle kernels logs "$KERNEL" || true
+              exit 1
+            fi
+            sleep 60
+          done
+          echo "Timed out waiting for Kaggle. Check the kernel page and logs."
+          kaggle kernels logs "$KERNEL" || true
+          exit 1
+
+      - name: Download generated video
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+        run: |
+          mkdir -p artifacts
+          kaggle kernels output "$KAGGLE_USERNAME/framepack-free-video-lab" -p artifacts
+          find artifacts -maxdepth 3 -type f -print
+          test -n "$(find artifacts -type f -name '*.mp4' -print -quit)" || (echo "No MP4 found in Kaggle output" && exit 1)
+
+      - name: Upload video artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: framepack-generated-video
+          path: artifacts/**/*.mp4
+          if-no-files-found: error
+          retention-days: 7
