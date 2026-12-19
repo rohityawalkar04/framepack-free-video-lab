@@ -50,7 +50,7 @@ When it succeeds, open the workflow run → **Artifacts** → download `framepac
 ## Important limitations
 
 - The first run must download FramePack model weights (the upstream project notes downloads exceeding 30 GB). This may consume a substantial part of a Kaggle session.
-- The official FramePack project documents NVIDIA RTX 30xx/40xx/50xx GPUs and at least 6 GB VRAM. Kaggle's assigned GPU may differ; the runner prints its GPU and VRAM and can fail if the environment is incompatible.
+- The official FramePack project requires an NVIDIA GPU that supports both FP16 and BF16, and at least 6 GB VRAM. The workflow requests Kaggle's `NvidiaL4` accelerator because the previously requested T4 does not support BF16. L4 availability is not guaranteed on a free Kaggle account; if Kaggle rejects the accelerator or assigns an incompatible GPU, the run will stop during preflight before downloading the large model weights.
 - Free GPU sessions are not guaranteed and can be interrupted or capped by Kaggle. GitHub Actions only orchestrates the remote job.
 - The current workflow deliberately caps pilot duration at 20 seconds. Do not assume a 120-second job will finish within a free session. Test quality and speed first.
 - FramePack is image-to-video: the first-frame image is required. Audio/dialogue generation is not included.
@@ -61,7 +61,7 @@ When it succeeds, open the workflow run → **Artifacts** → download `framepac
 
 - **Missing Kaggle secrets:** add both repository secrets exactly as named above.
 - **Kaggle authentication/permission error:** check the Kaggle username and regenerate the API token if needed.
-- **GPU unavailable:** verify that GPU access is enabled for your Kaggle account.
+- **GPU unavailable / accelerator rejected:** verify that GPU access is enabled for your Kaggle account and that Kaggle makes an L4 available to your account. The free tier may not offer this accelerator at the time of the run.
 - **Image download error:** use a direct HTTPS link to a public PNG/JPG.
 - **Kernel fails during setup/model download:** inspect the Kaggle kernel logs. The first run is the heaviest because it downloads dependencies and model weights.
 - **No MP4 artifact:** open the Actions run and inspect the Kaggle status/log output before retrying.
