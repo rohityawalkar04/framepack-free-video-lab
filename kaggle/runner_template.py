@@ -47,7 +47,7 @@ with Image.open(image_path) as im:
 # Reuse the official FramePack worker and its model/memory-management code,
 # while skipping the desktop Gradio launch at the bottom of demo_gradio.py.
 source = Path("demo_gradio.py").read_text(encoding="utf-8")
-launch_marker = "\\nblock.launch("
+launch_marker = "\nblock.launch("
 if launch_marker not in source:
     raise RuntimeError("The upstream FramePack entry point changed; inspect demo_gradio.py before updating this runner.")
 source = source.split(launch_marker, 1)[0]
