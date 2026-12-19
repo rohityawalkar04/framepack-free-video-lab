@@ -1,73 +1,60 @@
-# FramePack Free Video Lab
+# CogVideoX Free Video Lab
 
-A small, isolated experiment for generating short image-to-video clips with the official [FramePack](https://github.com/lllyasviel/FramePack) project on Kaggle's free GPU tier. GitHub Actions submits and monitors the Kaggle job; **GitHub Actions does not provide the GPU**.
+An isolated image-to-video experiment using the official **CogVideoX-5B-I2V** Diffusers pipeline on Kaggle's free GPU tier. GitHub Actions orchestrates the job; Kaggle provides the GPU.
 
-> **Start with a 5-second pilot.** This is an experimental pipeline, not a guarantee of free, uninterrupted or 120-second generation. Kaggle GPU availability, account limits, session limits, internet access and model-download time apply.
+## Current pilot target
 
-## Architecture
+- Model: `zai-org/CogVideoX-5b-I2V`
+- Task: image-to-video (I2V)
+- Runtime: Kaggle GPU T4 ×2 pool; the first T4 is used with FP16 + sequential CPU offload
+- Output: 49 frames at 8 FPS (about 6.1 seconds), 720×480
+- Inference: 30 steps for the first pilot
+- Audio: not generated; add voice/music in a separate editing step
+- Artifact: MP4 stored in the GitHub Actions run for 7 days
 
-1. You manually start **Generate video on Kaggle Free GPU** in the Actions tab.
-2. The workflow sends your prompt and a public first-frame image URL to a private Kaggle script kernel.
-3. Kaggle enables GPU + internet, installs FramePack's dependencies, downloads the official model weights and generates an MP4.
-4. GitHub Actions downloads the MP4 from Kaggle and stores it as a workflow artifact for 7 days.
-
-The runner calls the official FramePack inference worker directly (without opening the desktop Gradio UI). It uses the official model and its default 25 sampling steps / TeaCache settings.
+This is a best-effort free-tier experiment. T4 compatibility is plausible, but actual generation must be proven by a completed Kaggle run and a decoded MP4. CPU offload can make inference slow.
 
 ## One-time setup
 
-### 1. Kaggle account and API token
+1. Ensure your Kaggle account can run GPU notebooks and has internet access.
+2. In this repository, open **Settings → Secrets and variables → Actions**.
+3. Add:
+   - `KAGGLE_USERNAME`: your exact Kaggle username
+   - `KAGGLE_API_TOKEN`: the API token from Kaggle account settings
+4. Keep both secrets private; never commit them.
 
-- Sign in to [Kaggle](https://www.kaggle.com/).
-- Confirm that your account can create and run GPU notebooks. Kaggle may require account verification before enabling accelerators.
-- Open Kaggle account settings → API → create a new API token.
-- Copy the token once. **Never commit it to this repository or paste it into chat.**
+## Run
 
-### 2. Add GitHub repository secrets
+1. Open the **Actions** tab.
+2. Select **Generate video with CogVideoX on Kaggle Free GPU**.
+3. Select **Run workflow**.
+4. Enter an English prompt describing the motion.
+5. Supply a public HTTPS direct image URL (PNG/JPG). For this repository's sample image, use:
+   `https://raw.githubusercontent.com/rohityawalkar04/framepack-free-video-lab/main/IMG_1713.png`
+6. Start the workflow. On success, download `cogvideox-generated-video` from the run's Artifacts section.
 
-Open this repository → **Settings → Secrets and variables → Actions → New repository secret**.
+## Runtime notes
 
-Create these two secrets:
-
-| Secret | Value |
-|---|---|
-| `KAGGLE_USERNAME` | Your Kaggle username (not your GitHub username unless they happen to match) |
-| `KAGGLE_API_TOKEN` | The API token generated in Kaggle |
-
-The Kaggle kernel is created as `<KAGGLE_USERNAME>/framepack-free-video-lab` and is private.
-
-### 3. Run a 5-second pilot
-
-- Open the **Actions** tab.
-- Select **Generate video on Kaggle Free GPU**.
-- Choose **Run workflow**.
-- Enter an English prompt describing the action and scene.
-- Enter a direct, publicly accessible HTTPS image URL (PNG/JPG) for the first frame. A normal web-page URL or a private Drive link will not work.
-- Keep duration at **5** for the first test (allowed range: 1–20 seconds).
-- Start the workflow and watch its logs.
-
-When it succeeds, open the workflow run → **Artifacts** → download `framepack-generated-video`.
-
-## Important limitations
-
-- The first run must download FramePack model weights (the upstream project notes downloads exceeding 30 GB). This may consume a substantial part of a Kaggle session.
-- The official FramePack project requires an NVIDIA GPU that supports both FP16 and BF16, and at least 6 GB VRAM. The workflow requests Kaggle's `NvidiaL4` accelerator because the previously requested T4 does not support BF16. L4 availability is not guaranteed on a free Kaggle account; if Kaggle rejects the accelerator or assigns an incompatible GPU, the run will stop during preflight before downloading the large model weights.
-- Free GPU sessions are not guaranteed and can be interrupted or capped by Kaggle. GitHub Actions only orchestrates the remote job.
-- The current workflow deliberately caps pilot duration at 20 seconds. Do not assume a 120-second job will finish within a free session. Test quality and speed first.
-- FramePack is image-to-video: the first-frame image is required. Audio/dialogue generation is not included.
-- Only use images you own or have permission to use. The image URL must be reachable by Kaggle.
-- The generated video is kept as a GitHub Actions artifact for 7 days; it is not committed into the repository.
+- The first run downloads the model and dependencies. The model cache is directed to `/kaggle/temp` rather than the 20 GB autosaved `/kaggle/working` output area.
+- The runner stops before model download if less than 18 GiB is free in `/kaggle/temp`.
+- The runner does not replace Kaggle's CUDA-enabled PyTorch. It installs Diffusers, Transformers, Accelerate and video/image utilities, then runs `pip check`.
+- The runner validates the input image, GPU, disk space, and final MP4 decode.
+- CogVideoX is not a real-time generator. Do not assume a 6-second output will complete quickly.
+- Kaggle free GPU availability, weekly quota, queue times, session limits, and storage can change. A successful workflow is not guaranteed.
+- The model card documents CogVideoX I2V at 720×480 and 8 FPS. Its performance/memory figures are not a guarantee for T4 hardware.
+- This pipeline does not generate voice, dialogue, sound effects, or captions.
 
 ## Troubleshooting
 
-- **Missing Kaggle secrets:** add both repository secrets exactly as named above.
-- **Kaggle authentication/permission error:** check the Kaggle username and regenerate the API token if needed.
-- **GPU unavailable / accelerator rejected:** verify that GPU access is enabled for your Kaggle account and that Kaggle makes an L4 available to your account. The free tier may not offer this accelerator at the time of the run.
-- **Image download error:** use a direct HTTPS link to a public PNG/JPG.
-- **Kernel fails during setup/model download:** inspect the Kaggle kernel logs. The first run is the heaviest because it downloads dependencies and model weights.
-- **No MP4 artifact:** open the Actions run and inspect the Kaggle status/log output before retrying.
+- **Kaggle authentication:** verify the username and regenerate the API token if needed.
+- **GPU queue/availability:** retry later; Kaggle controls free GPU allocation.
+- **Disk preflight failure:** the runner exits before downloading weights if temporary storage is insufficient.
+- **Out of memory:** the current pilot uses sequential CPU offload and VAE tiling/slicing. If it still fails, we must reduce the model workload or use a smaller alternative; do not just remove the offload settings.
+- **Dependency failure:** inspect the Kaggle kernel logs. PyTorch is intentionally left untouched.
+- **No artifact:** inspect the GitHub Actions logs and Kaggle kernel logs; do not treat a queued or partially completed kernel as success.
 
-## Upstream references
+## References
 
-- [Official FramePack repository and requirements](https://github.com/lllyasviel/FramePack)
-- [Kaggle API documentation](https://www.kaggle.com/docs/api)
-- [Kaggle CLI kernel commands](https://github.com/Kaggle/kaggle-cli/blob/main/skills/references/kernels.md)
+- [Official CogVideoX repository](https://github.com/zai-org/CogVideo)
+- [CogVideoX-5B-I2V model card](https://huggingface.co/zai-org/CogVideoX-5b-I2V)
+- [Kaggle GPU accelerator documentation](https://github.com/Kaggle/kaggle-cli/blob/main/docs/kernels.md)
