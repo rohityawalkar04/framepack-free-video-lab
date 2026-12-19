@@ -40,12 +40,13 @@ subprocess.run(
 os.chdir(framepack_dir)
 
 # Kaggle currently ships Python 3.13. FramePack's upstream pins
-# av==12.1.0, numpy==1.26.2 and scipy==1.12.0 do not provide compatible
-# Python 3.13 wheels. Relax only those three pins to Python-3.13-capable
+# sentencepiece==0.2.0 and the older av/numpy/scipy pins do not provide
+# compatible Python 3.13 wheels. Relax only those three pins to Python-3.13-capable
 # releases; leave Kaggle's preinstalled CUDA-enabled PyTorch untouched.
 requirements_path = Path("requirements.txt")
 requirements_text = requirements_path.read_text(encoding="utf-8")
 compatibility_replacements = {
+    "sentencepiece==0.2.0": "sentencepiece>=0.2.1",
     "av==12.1.0": "av>=14.0.0",
     "numpy==1.26.2": "numpy>=2.1.0",
     "scipy==1.12.0": "scipy>=1.15.0",
