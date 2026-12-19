@@ -68,21 +68,31 @@ jobs:
         env:
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
         run: |
+          set -uo pipefail
           KERNEL="$KAGGLE_USERNAME/framepack-free-video-lab"
-          for attempt in $(seq 1 330); do
-            STATUS="$(kaggle kernels status "$KERNEL" 2>&1 | tee /tmp/kaggle-status.log | tail -n 1)"
-            echo "[$attempt/330] $STATUS"
+          echo "Waiting for Kaggle kernel: $KERNEL"
+          for attempt in $(seq 1 90); do
+            set +e
+            STATUS="$(kaggle kernels status "$KERNEL" 2>&1)"
+            STATUS_EXIT=$?
+            set -e
+            echo "[$attempt/90] $STATUS"
             if echo "$STATUS" | grep -Eiq 'complete|success'; then
               exit 0
             fi
             if echo "$STATUS" | grep -Eiq 'error|failed|cancel'; then
-              echo "Kaggle kernel failed. Recent logs:"
+              echo "Kaggle reported a failed kernel. Fetching logs..."
               kaggle kernels logs "$KERNEL" || true
+              exit 1
+            fi
+            if [ "$STATUS_EXIT" -ne 0 ] || echo "$STATUS" | grep -Eiq "To search for one|not found|404|unauthorized|forbidden"; then
+              echo "::error::Kaggle could not find or read kernel '$KERNEL'. Check that KAGGLE_USERNAME is the exact Kaggle username used in kernel-metadata.json and that the API token belongs to that account."
+              echo "Stopping immediately instead of waiting for hours."
               exit 1
             fi
             sleep 60
           done
-          echo "Timed out waiting for Kaggle. Check the kernel page and logs."
+          echo "Timed out after 90 minutes. Recent Kaggle logs:"
           kaggle kernels logs "$KERNEL" || true
           exit 1
 
