@@ -82,16 +82,12 @@ bpy.ops.object.light_add(type='AREA',location=(4,1,4)); fill=bpy.context.object;
 fill.rotation_euler=(Vector((0,0,1))-fill.location).to_track_quat('-Z','Y').to_euler()
 scene=bpy.context.scene
 scene.render.engine='BLENDER_EEVEE_NEXT' if hasattr(bpy.types, 'EEVEE_NEXT') else 'BLENDER_EEVEE'
-scene.eevee.taa_render_samples=16 if hasattr(scene,'eevee') else 16
+scene.render.image_settings.color_mode='RGB'
 scene.render.resolution_x=720; scene.render.resolution_y=1280; scene.render.resolution_percentage=100
 scene.render.fps=12; scene.frame_start=1; scene.frame_end=36
 scene.render.image_settings.file_format='PNG'; scene.render.filepath='/tmp/cartoon_frames/frame_'
 scene.world.color=(0.12,0.12,0.12)
 scene.view_settings.view_transform='Standard'
 # Linear interpolation gives continuous motion; loop is intentionally short for CI proof.
-for obj in scene.objects:
-    if obj.animation_data and obj.animation_data.action:
-        for fc in obj.animation_data.action.fcurves:
-            for kp in fc.keyframe_points: kp.interpolation='BEZIER'
 os.makedirs('/tmp/cartoon_frames',exist_ok=True)
 bpy.ops.render.render(animation=True)
