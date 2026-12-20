@@ -47,12 +47,35 @@ if _shutil.disk_usage("/kaggle/temp").free < 26 * 1024**3:
     raise SystemExit("Less than 26 GiB free in /kaggle/temp; stopping before model download.")
 
 # Kaggle's Python 3.13 image already includes CUDA-enabled PyTorch. Do not replace it.
+# Pin a mutually compatible Diffusers/Transformers stack. Transformers 5.x
+# currently pulls huggingface-hub 2.x, which conflicts with Kaggle's
+# preinstalled datasets/litellm packages. Keep hub on the supported 0.x line.
 subprocess.run([
     sys.executable, "-m", "pip", "install", "--upgrade",
-    "diffusers", "transformers", "accelerate", "safetensors",
-    "sentencepiece>=0.2.1", "imageio", "imageio-ffmpeg", "Pillow"
+    "huggingface-hub==0.36.0",
+    "transformers==4.57.6",
+    "diffusers==0.35.2",
+    "accelerate==1.12.0",
+    "safetensors>=0.4.3",
+    "sentencepiece>=0.2.1",
+    "imageio>=2.35.0",
+    "imageio-ffmpeg>=0.5.1",
 ], check=True)
-subprocess.run([sys.executable, "-m", "pip", "check"], check=True)
+
+# Do not run global pip check on Kaggle: its preinstalled image contains
+# unrelated optional-package conflicts (e.g. Gradio/Pillow, MoviePy/decorator).
+# Validate only the libraries required by this generation job.
+import huggingface_hub
+import transformers
+import diffusers
+import accelerate
+from diffusers import CogVideoXImageToVideoPipeline
+from diffusers.utils import export_to_video
+print("Validated generation dependencies:",
+      "hub", huggingface_hub.__version__,
+      "transformers", transformers.__version__,
+      "diffusers", diffusers.__version__,
+      "accelerate", accelerate.__version__, flush=True)
 
 # Download and validate the starting image with a timeout and size limit.
 image_path = Path("/kaggle/working/cogvideox-first-frame.png")
