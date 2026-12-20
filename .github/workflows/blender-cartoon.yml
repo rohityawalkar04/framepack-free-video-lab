@@ -1,0 +1,53 @@
+name: Blender 3D cartoon motion pilot
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "blender/**"
+      - ".github/workflows/blender-cartoon.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blender-cartoon-pilot
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout isolated Blender pipeline
+        uses: actions/checkout@v4
+
+      - name: Install Blender and FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends blender ffmpeg
+          blender --version
+          ffmpeg -version
+
+      - name: Render articulated 3D characters
+        run: |
+          mkdir -p /tmp/cartoon_frames artifacts
+          blender --background --factory-startup --python blender/render_cartoon.py
+          test "$(find /tmp/cartoon_frames -name 'frame_*.png' | wc -l)" -eq 36
+
+      - name: Encode vertical MP4
+        run: |
+          ffmpeg -y -framerate 12 -i /tmp/cartoon_frames/frame_%04d.png \
+            -c:v libx264 -preset ultrafast -crf 25 -pix_fmt yuv420p \
+            -movflags +faststart artifacts/blender-cartoon-motion-pilot.mp4
+          ffprobe -v error -select_streams v:0 -show_entries stream=width,height,nb_frames \
+            -of default=noprint_wrappers=1 artifacts/blender-cartoon-motion-pilot.mp4
+          ffmpeg -v error -i artifacts/blender-cartoon-motion-pilot.mp4 -f null -
+
+      - name: Upload rendered video
+        uses: actions/upload-artifact@v4
+        with:
+          name: blender-3d-cartoon-motion-pilot
+          path: artifacts/blender-cartoon-motion-pilot.mp4
+          if-no-files-found: error
+          retention-days: 7
